@@ -23,6 +23,12 @@ var message := "列车停靠在出生锚域。先检查车厢，再决定是否�
 var toast_timer := 0.0
 var player_pos := Vector2(0, 0)
 var interactables := [Vector2(0, 0), Vector2(0, 0)]
+var explore_zone := 0
+var station_salvaged := false
+var tunnel_salvaged := false
+var maintenance_boss_defeated := false
+var maintenance_record_read := false
+var maintenance_boss_round := 0
 
 func _ready() -> void:
 	queue_redraw()
@@ -57,8 +63,8 @@ func set_mode(next: String) -> void:
 	if mode == "train":
 		message = "列车停靠在出生锚域。整理资源并准备外勤。"
 	elif mode == "explore":
-		explore_step = 0
 		player_pos = Vector2(440, 430)
+		explore_zone = 0
 		message = "废弃换乘站外围仍在坍塌。收集材料，找到定界炉维护室。"
 	elif mode == "attack":
 		attack_step = 0
@@ -74,15 +80,33 @@ func handle_primary() -> void:
 			fuel -= 4
 			set_mode("explore")
 	elif mode == "explore":
-		if explore_step < 3:
-			explore_step += 1
+		if explore_zone == 1 and not station_salvaged:
+			station_salvaged = true
+			explore_step = max(explore_step, 1)
+			supplies += 3
+			message = "你在废弃站厅拆出净水、电池和一组备用弹药。站厅的广播突然响了一秒。"
+		elif explore_zone == 2 and not tunnel_salvaged:
+			tunnel_salvaged = true
+			explore_step = max(explore_step, 2)
 			supplies += 2
-			message = ["你从站厅翻出净水和电池。", "破碎隧道里有可用的墙板。", "定界炉维护室的门锁失效了。"][explore_step - 1]
-		else:
+			hull = min(100, hull + 4)
+			message = "破碎换乘隧道里找到可用墙板。你把它带回列车，车体临时修复 4 点。"
+		elif explore_zone == 3 and not maintenance_boss_defeated:
+			maintenance_boss_round += 1
+			if maintenance_boss_round >= 3:
+				maintenance_boss_defeated = true
+				message = "你完成三轮压制，击穿异界兽的晶壳。维护室暂时安全。"
+			else:
+				message = "小型异界兽冲向炉芯。第 %d 轮压制完成，还需要继续守住维护室。" % maintenance_boss_round
+		elif explore_zone == 3 and maintenance_boss_defeated and not maintenance_record_read:
+			maintenance_record_read = true
+			explore_step = 3
 			crystal += 2
 			signal_strength = 1
 			set_mode("attack")
-			message = "小型异界兽被击退。你读取到 0132 号列车的旧记录，但返回月台时袭击已经开始。"
+			message = "你读取到 0132 号列车的旧记录，但返回月台时袭击已经开始。"
+		else:
+			message = "这里暂时没有新的可搜刮目标。沿着蓝色通道前往下一片区域。"
 	elif mode == "attack":
 		if attack_step == 0:
 			attack_step = 1
@@ -103,10 +127,18 @@ func handle_interact() -> void:
 	if mode == "train":
 		message = "车厢网格：储物箱、工作台、炮位。按 R 维修，按空格出发。"
 	elif mode == "explore":
-		if explore_step >= 2:
-			message = "维护室终端：记录片段标记了一个禁区坐标。按空格读取并返回列车。"
+		if explore_zone == 0:
+			message = "列车停靠月台。前方是废弃站厅，蓝色通道通往维护室。"
+		elif explore_zone == 1:
+			message = "站厅搜刮点：按空格拆解柜台。广播残留着陌生的求救声。"
+		elif explore_zone == 2:
+			message = "破碎换乘隧道：按空格拆下墙板。脚下的轨道通往维护室。"
+		elif not maintenance_boss_defeated:
+			message = "维护室深处有异界兽守着炉芯。按空格进行战斗。"
+		elif not maintenance_record_read:
+			message = "维护室终端已解锁。按空格读取 0132 号列车的旧记录。"
 		else:
-			message = "这里没有可用交互物。沿着蓝色标记继续深入。"
+			message = "记录已读取。返回月台时敌袭已经开始。"
 	elif mode == "attack":
 		message = "炮位控制台：按空格执行当前防守指令。"
 	toast_timer = 3.0
@@ -135,6 +167,14 @@ func move_player(key: Key) -> void:
 	player_pos += dir * 18.0
 	player_pos.x = clamp(player_pos.x, 330.0, 960.0)
 	player_pos.y = clamp(player_pos.y, 220.0, 500.0)
+	if Rect2(320, 380, 190, 110).has_point(player_pos):
+		explore_zone = 0
+	elif Rect2(560, 230, 180, 130).has_point(player_pos):
+		explore_zone = 1
+	elif Rect2(500, 295, 270, 150).has_point(player_pos):
+		explore_zone = 2
+	elif Rect2(760, 380, 200, 110).has_point(player_pos):
+		explore_zone = 3
 	queue_redraw()
 
 func _draw() -> void:
@@ -143,7 +183,7 @@ func _draw() -> void:
 	if mode == "train":
 		draw_train()
 	elif mode == "explore":
-		draw_explore()
+		draw_explore_map()
 	else:
 		draw_attack()
 	draw_footer()
@@ -195,33 +235,6 @@ func draw_train() -> void:
 	draw_string(ThemeDB.fallback_font, Vector2(58, 532), "完成维护室调查，带回定界晶。", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
 	draw_string(ThemeDB.fallback_font, Vector2(58, 555), "随后将触发第一次列车袭击。", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, MUTED)
 
-func draw_explore() -> void:
-	draw_string(ThemeDB.fallback_font, Vector2(38, 126), "外勤探索 · 废弃换乘站", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
-	draw_string(ThemeDB.fallback_font, Vector2(38, 153), "WASD移动，空格执行搜刮/调查。风险会随深入增加。", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, MUTED)
-	# map area
-	draw_rect(Rect2(300, 190, 700, 340), Color("111d2b"), true)
-	draw_rect(Rect2(320, 380, 190, 110), Color("2a3d57"), true)
-	draw_string(ThemeDB.fallback_font, Vector2(340, 420), "列车停靠月台", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
-	draw_rect(Rect2(560, 230, 180, 130), Color("263a4d"), true)
-	draw_string(ThemeDB.fallback_font, Vector2(580, 270), "废弃站厅", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
-	draw_rect(Rect2(760, 380, 200, 110), Color("3a3148"), true)
-	draw_string(ThemeDB.fallback_font, Vector2(780, 420), "定界炉维护室", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, AMBER)
-	# tunnel path
-	draw_line(Vector2(500, 425), Vector2(560, 295), Color("4e7596"), 14)
-	draw_line(Vector2(740, 295), Vector2(760, 425), Color("4e7596"), 14)
-	# player marker
-	draw_circle(player_pos, 12, CYAN)
-	draw_circle(player_pos, 22, Color(CYAN, 0.18))
-	# objectives
-	draw_rect(Rect2(38, 205, 220, 265), PANEL, true)
-	draw_string(ThemeDB.fallback_font, Vector2(58, 238), "探索进度", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, AMBER)
-	var labels := ["[ ] 搜刮站厅", "[ ] 穿过破碎隧道", "[ ] 读取维护室记录"]
-	for i in range(3):
-		var done := explore_step > i
-		draw_string(ThemeDB.fallback_font, Vector2(58, 285 + i * 46), ("[x] " if done else "[ ] ") + labels[i].substr(4), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, GREEN if done else Color.WHITE)
-	draw_string(ThemeDB.fallback_font, Vector2(58, 432), "空格：推进当前节点", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, MUTED)
-	draw_string(ThemeDB.fallback_font, Vector2(58, 454), "E：查看附近对象", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, MUTED)
-
 func draw_attack() -> void:
 	draw_string(ThemeDB.fallback_font, Vector2(38, 126), "列车袭击 · 预警 / 登车 / 反击", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
 	draw_string(ThemeDB.fallback_font, Vector2(38, 153), "每个阶段都会留下真实后果。优先保护定界炉。", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, MUTED)
@@ -239,3 +252,36 @@ func draw_attack() -> void:
 	draw_string(ThemeDB.fallback_font, Vector2(180, 460), "敌人从门和外墙进入", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, RED)
 	draw_string(ThemeDB.fallback_font, Vector2(180, 488), "当前阶段：" + ("预警" if attack_step == 0 else ("登车" if attack_step == 1 else "反击")), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, AMBER)
 	draw_string(ThemeDB.fallback_font, Vector2(180, 516), "空格：执行防守指令", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, MUTED)
+
+func draw_explore_map() -> void:
+	var zone_names := ["列车停靠月台", "废弃站厅", "破碎换乘隧道", "定界炉维护室"]
+	draw_string(ThemeDB.fallback_font, Vector2(38, 126), "外勤探索 · 出生锚域·废弃换乘站", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
+	draw_string(ThemeDB.fallback_font, Vector2(38, 153), "WASD移动 · 当前区域：" + zone_names[explore_zone] + " · 空格执行搜刮/战斗/调查", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, MUTED)
+	draw_rect(Rect2(300, 190, 700, 340), Color("111d2b"), true)
+	draw_rect(Rect2(320, 380, 190, 110), Color("2a3d57"), true)
+	draw_string(ThemeDB.fallback_font, Vector2(340, 420), "列车停靠月台", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
+	draw_string(ThemeDB.fallback_font, Vector2(340, 447), "起点 / 可返回", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, MUTED)
+	draw_rect(Rect2(560, 230, 180, 130), Color("263a4d"), true)
+	draw_string(ThemeDB.fallback_font, Vector2(580, 270), "废弃站厅", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
+	draw_string(ThemeDB.fallback_font, Vector2(580, 298), "搜刮点", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, GREEN if station_salvaged else AMBER)
+	draw_rect(Rect2(760, 380, 200, 110), Color("3a3148"), true)
+	draw_string(ThemeDB.fallback_font, Vector2(780, 420), "定界炉维护室", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, AMBER)
+	draw_string(ThemeDB.fallback_font, Vector2(780, 447), "Boss / 记录终端", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, GREEN if maintenance_record_read else RED)
+	draw_line(Vector2(500, 425), Vector2(560, 295), Color("4e7596"), 20)
+	draw_line(Vector2(740, 295), Vector2(760, 425), Color("4e7596"), 20)
+	draw_string(ThemeDB.fallback_font, Vector2(590, 415), "破碎换乘隧道", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
+	draw_string(ThemeDB.fallback_font, Vector2(590, 440), "墙板搜刮点", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, GREEN if tunnel_salvaged else AMBER)
+	draw_circle(Vector2(650, 300), 10, GREEN if station_salvaged else AMBER)
+	draw_circle(Vector2(650, 415), 10, GREEN if tunnel_salvaged else AMBER)
+	draw_circle(Vector2(860, 400), 10, GREEN if maintenance_record_read else RED)
+	draw_circle(player_pos, 12, CYAN)
+	draw_circle(player_pos, 22, Color(CYAN, 0.18))
+	draw_rect(Rect2(38, 205, 240, 300), PANEL, true)
+	draw_string(ThemeDB.fallback_font, Vector2(58, 238), "探索进度", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, AMBER)
+	var labels := ["搜刮站厅", "穿过换乘隧道", "击退维护室异界兽", "读取 0132 号记录"]
+	var done_flags := [station_salvaged, tunnel_salvaged, maintenance_boss_defeated, maintenance_record_read]
+	for i in range(4):
+		var done: bool = done_flags[i]
+		draw_string(ThemeDB.fallback_font, Vector2(58, 280 + i * 42), ("[x] " if done else "[ ] ") + labels[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, GREEN if done else Color.WHITE)
+	draw_string(ThemeDB.fallback_font, Vector2(58, 465), "空格：执行当前区域动作", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, MUTED)
+	draw_string(ThemeDB.fallback_font, Vector2(58, 485), "E：查看附近对象", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, MUTED)
