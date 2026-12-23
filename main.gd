@@ -81,8 +81,8 @@ func handle_primary() -> void:
 		else:
 			crystal += 2
 			signal_strength = 1
-			message = "小型异界兽被击退。你读取到 0132 号列车的旧记录。"
-			set_mode("train")
+			set_mode("attack")
+			message = "小型异界兽被击退。你读取到 0132 号列车的旧记录，但返回月台时袭击已经开始。"
 	elif mode == "attack":
 		if attack_step == 0:
 			attack_step = 1
