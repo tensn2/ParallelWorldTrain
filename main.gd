@@ -29,6 +29,10 @@ var tunnel_salvaged := false
 var maintenance_boss_defeated := false
 var maintenance_record_read := false
 var maintenance_boss_round := 0
+var carriage_level := 1
+var fuel_capacity := 72
+var trade_completed := false
+var chapter_complete := false
 
 func _ready() -> void:
 	queue_redraw()
@@ -53,6 +57,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				handle_interact()
 			KEY_R:
 				handle_repair()
+			KEY_T:
+				handle_trade()
+			KEY_U:
+				handle_upgrade()
 			KEY_ESCAPE:
 				set_mode("train")
 			KEY_W, KEY_A, KEY_S, KEY_D:
@@ -113,13 +121,15 @@ func handle_primary() -> void:
 			message = "炮位锁定登车点。下一步要在车厢内守住定界炉。"
 		elif attack_step == 1:
 			attack_step = 2
-			hull = max(0, hull - 8)
-			message = "敌人撞开外墙，车体受损。你赶在炉芯暴露前清空车门。"
+			var damage := 4 if carriage_level >= 2 else 8
+			hull = max(0, hull - damage)
+			message = "敌人撞开外墙，车体受损 %d 点。你赶在炉芯暴露前清空车门。" % damage
 		else:
 			attack_step = 3
 			supplies = max(0, supplies - 1)
-			message = "袭击结束。掠夺者撤离，车厢留下了可追踪的信标。"
+			chapter_complete = true
 			set_mode("train")
+			message = "袭击结束。掠夺者撤离，车厢留下了可追踪的信标。第一章结尾：0132 号旧记录指向禁区坐标。"
 	toast_timer = 4.0
 	queue_redraw()
 
@@ -153,6 +163,36 @@ func handle_repair() -> void:
 		message = "你用废弃站墙板加固外墙。车体耐久恢复。"
 	else:
 		message = "维修需要 3 个材料，或车体已经处于满耐久。"
+	toast_timer = 3.0
+	queue_redraw()
+
+func handle_trade() -> void:
+	if mode != "train":
+		message = "只有停靠在锚域时才能和站厅商人交易。"
+	elif supplies >= 2:
+		supplies -= 2
+		fuel = min(fuel_capacity, fuel + 8)
+		trade_completed = true
+		message = "你用 2 份物资换到 8 单位燃料。商人提醒你，下一处锚域的回收价会变化。"
+	else:
+		message = "交易需要 2 份物资。先去废弃换乘站搜刮。"
+	toast_timer = 3.0
+	queue_redraw()
+
+func handle_upgrade() -> void:
+	if mode != "train":
+		message = "回到列车后才能升级基础车厢。"
+	elif carriage_level >= 2:
+		message = "基础车厢已经是等级 2。炮位联动和扩容效果已生效。"
+	elif crystal >= 4 and supplies >= 4:
+		crystal -= 4
+		supplies -= 4
+		carriage_level = 2
+		fuel_capacity = 100
+		fuel = min(fuel_capacity, fuel + 12)
+		message = "基础车厢升级完成。燃料上限提升到 100，袭击时外墙损伤降低。"
+	else:
+		message = "升级需要 4 枚定界晶和 4 份物资。"
 	toast_timer = 3.0
 	queue_redraw()
 
@@ -195,7 +235,7 @@ func draw_header() -> void:
 	draw_rect(Rect2(0, 0, W, 82), Color("0e192b"), true)
 	draw_string(ThemeDB.fallback_font, Vector2(32, 34), "0132 号界域列车", HORIZONTAL_ALIGNMENT_LEFT, -1, 26, CYAN)
 	draw_string(ThemeDB.fallback_font, Vector2(32, 61), "出生锚域 · 废弃换乘站  /  垂直切片", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, MUTED)
-	var stats := ["燃料 %d" % fuel, "定界晶 %d" % crystal, "车体 %d%%" % hull, "物资 %d" % supplies]
+	var stats := ["燃料 %d/%d" % [fuel, fuel_capacity], "定界晶 %d" % crystal, "车体 %d%%" % hull, "物资 %d" % supplies]
 	var x := 620.0
 	for s in stats:
 		draw_rect(Rect2(x, 22, 112, 34), PANEL_2, true)
@@ -203,7 +243,7 @@ func draw_header() -> void:
 		x += 122.0
 
 func draw_footer() -> void:
-	draw_string(ThemeDB.fallback_font, Vector2(32, H - 26), "[1]列车  [2]外勤  [3]袭击  [WASD]移动  [E]交互  [R]维修  [空格]执行", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, MUTED)
+	draw_string(ThemeDB.fallback_font, Vector2(32, H - 26), "[1]列车  [2]外勤  [3]袭击  [WASD]移动  [E]交互  [R]维修  [T]交易  [U]升级  [空格]执行", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, MUTED)
 
 func draw_train() -> void:
 	draw_string(ThemeDB.fallback_font, Vector2(38, 126), "列车整理", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
@@ -226,14 +266,19 @@ func draw_train() -> void:
 	draw_string(ThemeDB.fallback_font, Vector2(424, 297), "箱", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
 	draw_rect(Rect2(526, 322, 48, 44), Color("69583b"), true)
 	draw_string(ThemeDB.fallback_font, Vector2(537, 350), "台", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
-	draw_string(ThemeDB.fallback_font, Vector2(410, 430), "基础车厢  /  等级 1  /  可自由布置", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, MUTED)
+	draw_string(ThemeDB.fallback_font, Vector2(410, 430), "基础车厢  /  等级 %d  /  可自由布置" % carriage_level, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, MUTED)
+	draw_string(ThemeDB.fallback_font, Vector2(410, 456), "[T] 交易物资换燃料    [U] 升级车厢 4晶 + 4物资", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, CYAN)
 	draw_rect(Rect2(936, 274, 94, 82), Color("3b2738"), true)
 	draw_string(ThemeDB.fallback_font, Vector2(953, 316), "炮位", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, RED)
 	draw_string(ThemeDB.fallback_font, Vector2(952, 340), "待机", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
-	draw_rect(Rect2(38, 474, 410, 86), PANEL, true)
+	draw_rect(Rect2(38, 474, 720, 86), PANEL, true)
 	draw_string(ThemeDB.fallback_font, Vector2(58, 505), "当前目标", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, AMBER)
-	draw_string(ThemeDB.fallback_font, Vector2(58, 532), "完成维护室调查，带回定界晶。", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
-	draw_string(ThemeDB.fallback_font, Vector2(58, 555), "随后将触发第一次列车袭击。", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, MUTED)
+	if chapter_complete:
+		draw_string(ThemeDB.fallback_font, Vector2(58, 532), "第一章完成：旧记录指向禁区坐标。准备选择下一段路线。", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
+		draw_string(ThemeDB.fallback_font, Vector2(58, 555), "交易和升级会影响下一次外勤的燃料与防守压力。", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, MUTED)
+	else:
+		draw_string(ThemeDB.fallback_font, Vector2(58, 532), "完成维护室调查，带回定界晶。", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
+		draw_string(ThemeDB.fallback_font, Vector2(58, 555), "随后将触发第一次列车袭击。", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, MUTED)
 
 func draw_attack() -> void:
 	draw_string(ThemeDB.fallback_font, Vector2(38, 126), "列车袭击 · 预警 / 登车 / 反击", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
