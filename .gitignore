@@ -1,0 +1,7 @@
+.godot/
+.import/
+.export/
+.vscode/
+.idea/
+*.tmp
+*.bak
